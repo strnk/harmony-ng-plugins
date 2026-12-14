@@ -687,9 +687,20 @@ static void do_start_pair(const char *host, int cfg_port) {
 
     uint8_t ftype = 0, rbuf[2048];
     size_t rlen = 0;
-    if (frame_recv(fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000) != 0 || ftype != ATV_FRAME_PS_NEXT) {
+    do
+    {
+        int frameRecvState = frame_recv(fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000);
+        if (frameRecvState != 0)
+        {
+            close(fd);
+            plg_status(ID, 0, "start_pair", "error", "No Pair-Setup M2 reply from Apple TV.", "");
+            return;
+        }
+    } while (ftype == ATV_FRAME_NOOP);
+
+    if (ftype != ATV_FRAME_PS_NEXT) {
         close(fd);
-        plg_status(ID, 0, "start_pair", "error", "No Pair-Setup M2 reply from Apple TV.", "");
+        plg_status(ID, 0, "start_pair", "error", "Unexpected reply to Pair-Setup M1.", "");
         return;
     }
 
@@ -767,11 +778,23 @@ static void do_finish_pair(const char *pin) {
     /* M4: PS_Next */
     uint8_t ftype = 0, rbuf[2048];
     size_t rlen = 0;
-    if (frame_recv(s_pair.fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000) != 0 || ftype != ATV_FRAME_PS_NEXT) {
+    do
+    {
+        int frameRecvState = frame_recv(s_pair.fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000);
+        if (frameRecvState != 0)
+        {
+            pair_close();
+            plg_status(ID, 0, "finish_pair", "error", "No Pair-Setup M4 reply from Apple TV.", "");
+            return;
+        }
+    } while (ftype == ATV_FRAME_NOOP);
+
+    if (ftype != ATV_FRAME_PS_NEXT) {
         pair_close();
-        plg_status(ID, 0, "finish_pair", "error", "No Pair-Setup M4 reply from Apple TV.", "");
+        plg_status(ID, 0, "finish_pair", "error", "Unexpected reply to Pair-Setup M3.", "");
         return;
     }
+
     opack_doc_t doc;
     int root = opack_parse(&doc, rbuf, rlen);
     const opack_node_t *pd = opack_dict_get(&doc, root, "_pd");
@@ -850,11 +873,23 @@ static void do_finish_pair(const char *pin) {
     }
 
     /* M6: Receive accessory identity */
-    if (frame_recv(s_pair.fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000) != 0 || ftype != ATV_FRAME_PS_NEXT) {
+    do
+    {
+        int frameRecvState = frame_recv(s_pair.fd, &ftype, rbuf, sizeof(rbuf), &rlen, 5000);
+        if (frameRecvState != 0)
+        {
+            pair_close();
+            plg_status(ID, 0, "finish_pair", "error", "No Pair-Setup M6 reply from Apple TV.", "");
+            return;
+        }
+    } while (ftype == ATV_FRAME_NOOP);
+
+    if (ftype != ATV_FRAME_PS_NEXT) {
         pair_close();
-        plg_status(ID, 0, "finish_pair", "error", "No Pair-Setup M6 reply from Apple TV.", "");
+        plg_status(ID, 0, "finish_pair", "error", "Unexpected reply to Pair-Setup M5.", "");
         return;
     }
+
     root = opack_parse(&doc, rbuf, rlen);
     pd = opack_dict_get(&doc, root, "_pd");
     if (!pd || pd->type != OPACK_BYTES) {
