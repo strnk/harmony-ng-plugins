@@ -667,13 +667,42 @@ static int atv_mdns_discover_port(const char *host, int timeout_ms) {
         return 0;
     }
 
+    uint32_t raw_mdns_ip = ntohl(dst.sin_addr.s_addr);
+    int mdns_ip_is_multicast = (raw_mdns_ip >= 0xe0000000U && raw_mdns_ip <= 0xefffffffU);
+    if (mdns_ip_is_multicast) {
+        int reuse = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+        struct sockaddr_in local;
+        memset(&local, 0, sizeof(local));
+        local.sin_family = AF_INET;
+        local.sin_port = htons((uint16_t)mdns_port);
+        local.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (bind(fd, (struct sockaddr *)&local, sizeof(local)) != 0) {
+            close(fd);
+            return 0;
+        }
+
+        struct ip_mreq mreq;
+        memset(&mreq, 0, sizeof(mreq));
+        mreq.imr_multiaddr = dst.sin_addr;
+        mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+        if (setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) != 0) {
+            close(fd);
+            return 0;
+        }
+
+        unsigned char ttl = 255;
+        setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl));
+    }
+
     /* Standard DNS PTR query for _companion-link._tcp.local. */
     static const uint8_t query[] = {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         15, '_', 'c', 'o', 'm', 'p', 'a', 'n', 'i', 'o', 'n', '-', 'l', 'i', 'n', 'k',
         4, '_', 't', 'c', 'p',
         5, 'l', 'o', 'c', 'a', 'l', 0,
-        0x00, 0x0C, 0x80, 0x01
+        0x00, 0x0C, 0x00, 0x01
     };
     sendto(fd, query, sizeof(query), 0, (struct sockaddr *)&dst, sizeof(dst));
 
